@@ -47,7 +47,9 @@ function pickBestBitrateUrl(video) {
       item?.playAddr?.urlList ||
       item?.PlayAddr?.url_list ||
       [];
-    const candidate = Array.isArray(urls) ? urls.find((u) => typeof u === 'string' && u.startsWith('http')) : '';
+    const candidate = Array.isArray(urls)
+      ? urls.find((u) => typeof u === 'string' && u.startsWith('http'))
+      : '';
     if (candidate && bitrate >= highestBitrate) {
       highestBitrate = bitrate;
       bestUrl = candidate;
@@ -78,24 +80,18 @@ function normalizeMediaResult(raw, cleanCode, sourceUrl) {
       label: 'Video sin marca de agua',
       ext: 'mp4',
       quality: 'HD',
+      directUrl: primaryVideo,
       downloadUrl: `/api/download?url=${encodeURIComponent(sourceUrl)}&format=hd_no_watermark`
     });
   }
 
-  if (secondaryVideo && secondaryVideo !== primaryVideo) {
+  if (secondaryVideo) {
     formats.push({
       id: 'standard',
       label: 'Video normal',
       ext: 'mp4',
       quality: 'SD',
-      downloadUrl: `/api/download?url=${encodeURIComponent(sourceUrl)}&format=standard`
-    });
-  } else if (primaryVideo) {
-    formats.push({
-      id: 'standard',
-      label: 'Video normal',
-      ext: 'mp4',
-      quality: 'SD',
+      directUrl: secondaryVideo,
       downloadUrl: `/api/download?url=${encodeURIComponent(sourceUrl)}&format=standard`
     });
   }
@@ -106,6 +102,7 @@ function normalizeMediaResult(raw, cleanCode, sourceUrl) {
       label: 'Solo Audio',
       ext: 'mp3',
       quality: 'Audio',
+      directUrl: finalAudio,
       downloadUrl: `/api/download?url=${encodeURIComponent(sourceUrl)}&format=audio_mp3`
     });
   }

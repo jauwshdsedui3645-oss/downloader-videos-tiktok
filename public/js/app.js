@@ -35,6 +35,7 @@
 
   function clearVideo() {
     if (!resultVideo) return;
+    resultVideo.onerror = null;
     resultVideo.pause();
     resultVideo.removeAttribute("src");
     resultVideo.removeAttribute("poster");
@@ -47,15 +48,17 @@
     if (resultCard) resultCard.classList.add("hidden");
   }
 
-  async function triggerFileDownload(downloadUrl, labelText) {
+  async function triggerFileDownload(fmt) {
+    const downloadUrl = fmt?.downloadUrl;
+    const directUrl = fmt?.directUrl;
+    const labelText = fmt?.label || fmt?.id || "Archivo";
+
     if (!downloadUrl || downloadUrl === "#") return;
 
     setStatus(`Preparando descarga de "${labelText}"...`);
 
     try {
-      const response = await fetch(downloadUrl, {
-        method: "GET"
-      });
+      const response = await fetch(downloadUrl, { method: "GET" });
 
       if (!response.ok) {
         const errPayload = await response.json().catch(() => null);
@@ -85,6 +88,15 @@
       setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
       setStatus(`Descarga iniciada: ${fileName}`);
     } catch (error) {
+      if (directUrl && /^https?:\/\//i.test(directUrl)) {
+        window.open(directUrl, "_blank", "noopener,noreferrer");
+        setStatus(
+          "El servidor fue bloqueado (403); se abrió el enlace directo en una pestaña nueva.",
+          true
+        );
+        return;
+      }
+
       setStatus(
         error?.message || "Ocurrió un error al descargar el archivo.",
         true
@@ -116,7 +128,7 @@
       btn.addEventListener("click", async () => {
         btn.disabled = true;
         try {
-          await triggerFileDownload(fmt?.downloadUrl, labelText);
+          await triggerFileDownload(fmt);
         } finally {
           btn.disabled = false;
         }
@@ -157,16 +169,27 @@
         : "Duración: 00:00";
     }
 
-    if (canPlayPreview && resultVideo) {
+    if (resultVideo) {
+      resultVideo.onerror = null;
       if (data?.thumbnail && !isBlockedSampleUrl(data.thumbnail)) {
         resultVideo.poster = data.thumbnail;
       } else {
         resultVideo.removeAttribute("poster");
       }
-      resultVideo.src = candidateUrl;
-      resultVideo.load();
-    } else {
-      clearVideo();
+
+      if (canPlayPreview) {
+        resultVideo.onerror = () => {
+          setStatus(
+            "La vista previa del video está bloqueada por TikTok, pero se muestra la portada.",
+            true
+          );
+        };
+        resultVideo.src = candidateUrl;
+        resultVideo.load();
+      } else {
+        resultVideo.removeAttribute("src");
+        resultVideo.load();
+      }
     }
 
     renderFormats(data?.formats, Boolean(data?.hasDistinctHd));
