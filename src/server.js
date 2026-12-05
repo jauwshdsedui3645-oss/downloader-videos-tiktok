@@ -7,6 +7,9 @@ const videoRoutes = require('./routes/videoRoutes');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Confía en el proxy inverso de Render para leer correctamente la IP del cliente
+app.set('trust proxy', 1);
+
 // Seguridad y lectura de JSON
 applySecurity(app);
 app.use(express.json({ limit: '100kb' }));
