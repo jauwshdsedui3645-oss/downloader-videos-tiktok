@@ -8,6 +8,14 @@ const BROWSER_HEADERS = {
   'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8'
 };
 
+const MEDIA_HEADERS = {
+  'User-Agent':
+    'com.ss.android.ugc.trill/2613 (Linux; U; Android 11; en_US; Pixel 5; Build/RQ3A.211005.002; Cronet/TTNetVersion:8f399e11 2022-04-14)',
+  Accept: '*/*',
+  'Accept-Encoding': 'identity',
+  Connection: 'keep-alive'
+};
+
 function formatSeconds(sec) {
   const total = Number(sec) || 0;
   const mins = String(Math.floor(total / 60)).padStart(2, '0');
@@ -27,13 +35,79 @@ async function safeParseJson(response, sourceName) {
   }
 }
 
-function normalizeMediaResult(raw, cleanCode, sourceUrl) {
-  const hdUrl = String(raw.hdUrl || raw.stdUrl || '').trim();
-  const stdUrl = String(raw.stdUrl || raw.hdUrl || '').trim();
-  const audioUrl = String(raw.audioUrl || stdUrl || hdUrl).trim();
+function pickBestBitrateUrl(video) {
+  const list = Array.isArray(video?.bitrateInfo) ? video.bitrateInfo : [];
+  let bestUrl = '';
+  let highestBitrate = -1;
 
-  if (!hdUrl && !stdUrl) {
-    throw new Error('No se encontró enlace de video válido');
+  for (const item of list) {
+    const bitrate = Number(item?.Bitrate || item?.bitrate || 0);
+    const urls =
+      item?.PlayAddr?.UrlList ||
+      item?.playAddr?.urlList ||
+      item?.PlayAddr?.url_list ||
+      [];
+    const candidate = Array.isArray(urls) ? urls.find((u) => typeof u === 'string' && u.startsWith('http')) : '';
+    if (candidate && bitrate >= highestBitrate) {
+      highestBitrate = bitrate;
+      bestUrl = candidate;
+    }
+  }
+
+  return bestUrl;
+}
+
+function normalizeMediaResult(raw, cleanCode, sourceUrl) {
+  const hdUrl = String(raw.hdUrl || '').trim();
+  const stdUrl = String(raw.stdUrl || '').trim();
+  const audioUrl = String(raw.audioUrl || '').trim();
+
+  const primaryVideo = hdUrl || stdUrl;
+  const secondaryVideo = stdUrl || hdUrl;
+  const finalAudio = audioUrl || secondaryVideo || primaryVideo;
+
+  if (!primaryVideo && !finalAudio) {
+    throw new Error('No se encontró enlace multimedia válido');
+  }
+
+  const formats = [];
+
+  if (primaryVideo) {
+    formats.push({
+      id: 'hd_no_watermark',
+      label: 'Video sin marca de agua',
+      ext: 'mp4',
+      quality: 'HD',
+      downloadUrl: `/api/download?url=${encodeURIComponent(sourceUrl)}&format=hd_no_watermark`
+    });
+  }
+
+  if (secondaryVideo && secondaryVideo !== primaryVideo) {
+    formats.push({
+      id: 'standard',
+      label: 'Video normal',
+      ext: 'mp4',
+      quality: 'SD',
+      downloadUrl: `/api/download?url=${encodeURIComponent(sourceUrl)}&format=standard`
+    });
+  } else if (primaryVideo) {
+    formats.push({
+      id: 'standard',
+      label: 'Video normal',
+      ext: 'mp4',
+      quality: 'SD',
+      downloadUrl: `/api/download?url=${encodeURIComponent(sourceUrl)}&format=standard`
+    });
+  }
+
+  if (finalAudio) {
+    formats.push({
+      id: 'audio_mp3',
+      label: 'Solo Audio',
+      ext: 'mp3',
+      quality: 'Audio',
+      downloadUrl: `/api/download?url=${encodeURIComponent(sourceUrl)}&format=audio_mp3`
+    });
   }
 
   return {
@@ -43,36 +117,15 @@ function normalizeMediaResult(raw, cleanCode, sourceUrl) {
     author: raw.author ? String(raw.author).trim() : '@creador_tiktok',
     duration: raw.duration || '00:00',
     thumbnail: String(raw.thumbnail || '').trim(),
-    previewUrl: stdUrl || hdUrl,
+    previewUrl: primaryVideo || secondaryVideo,
+    hasDistinctHd: Boolean(hdUrl && stdUrl && hdUrl !== stdUrl),
     mode: 'live',
     streams: {
-      hd_no_watermark: hdUrl || stdUrl,
-      standard: stdUrl || hdUrl,
-      audio_mp3: audioUrl
+      hd_no_watermark: primaryVideo,
+      standard: secondaryVideo,
+      audio_mp3: finalAudio
     },
-    formats: [
-      {
-        id: 'hd_no_watermark',
-        label: 'Video HD (Sin marca de agua)',
-        ext: 'mp4',
-        quality: 'HD',
-        downloadUrl: `/api/download?url=${encodeURIComponent(sourceUrl)}&format=hd_no_watermark`
-      },
-      {
-        id: 'standard',
-        label: 'Video Estándar',
-        ext: 'mp4',
-        quality: 'SD',
-        downloadUrl: `/api/download?url=${encodeURIComponent(sourceUrl)}&format=standard`
-      },
-      {
-        id: 'audio_mp3',
-        label: 'Solo Audio / Música',
-        ext: 'mp3',
-        quality: 'Audio',
-        downloadUrl: `/api/download?url=${encodeURIComponent(sourceUrl)}&format=audio_mp3`
-      }
-    ]
+    formats
   };
 }
 
@@ -84,13 +137,15 @@ function findVideoInRehydrationData(obj) {
 
   if (itemStruct && itemStruct.video) {
     const video = itemStruct.video;
-    const playAddr =
-      video.playAddr ||
+    const bitrateUrl = pickBestBitrateUrl(video);
+    const playUrl = video.playAddr || bitrateUrl || video.downloadAddr || '';
+    const noWatermarkCandidate =
+      bitrateUrl ||
+      (typeof playUrl === 'string' && !playUrl.includes('watermark=1') ? playUrl : '') ||
       video.downloadAddr ||
-      (Array.isArray(video.bitrateInfo) && video.bitrateInfo[0]?.PlayAddr?.UrlList?.[0]) ||
       '';
 
-    if (playAddr) {
+    if (playUrl || noWatermarkCandidate) {
       return {
         id: itemStruct.id || '',
         title: itemStruct.desc || '',
@@ -99,9 +154,9 @@ function findVideoInRehydrationData(obj) {
           : '@creador_tiktok',
         duration: formatSeconds(video.duration || 0),
         thumbnail: video.cover || video.originCover || '',
-        hdUrl: video.downloadAddr || playAddr,
-        stdUrl: playAddr,
-        audioUrl: itemStruct.music?.playUrl || playAddr
+        hdUrl: noWatermarkCandidate,
+        stdUrl: playUrl || noWatermarkCandidate,
+        audioUrl: itemStruct.music?.playUrl || ''
       };
     }
   }
@@ -338,16 +393,68 @@ async function getTikTokMediaInfo(rawUrl) {
   throw err;
 }
 
+async function fetchMediaStream(targetUrl, isAudio) {
+  const headerSets = isAudio
+    ? [
+        {
+          'User-Agent': BROWSER_HEADERS['User-Agent'],
+          Referer: 'https://www.tiktok.com/'
+        },
+        MEDIA_HEADERS
+      ]
+    : [
+        MEDIA_HEADERS,
+        {
+          'User-Agent': BROWSER_HEADERS['User-Agent'],
+          Referer: 'https://www.tiktok.com/',
+          Range: 'bytes=0-'
+        }
+      ];
+
+  let lastStatus = 502;
+  let lastReason = 'No se pudo descargar el archivo multimedia.';
+
+  for (const headers of headerSets) {
+    const upstream = await fetch(targetUrl, {
+      method: 'GET',
+      headers,
+      redirect: 'follow',
+      signal: AbortSignal.timeout(30000)
+    });
+
+    lastStatus = upstream.status;
+    const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+
+    if (upstream.ok && upstream.body && !contentType.includes('text/html')) {
+      return { upstream, contentType };
+    }
+
+    lastReason = contentType.includes('text/html')
+      ? 'El servidor del video devolvió una página web en vez del archivo.'
+      : `El servidor del video rechazó la descarga (HTTP ${upstream.status}).`;
+  }
+
+  const err = new Error(lastReason);
+  err.statusCode = lastStatus >= 400 && lastStatus < 600 ? lastStatus : 502;
+  throw err;
+}
+
 async function streamTikTokFile(rawUrl, format, res) {
   const info = await getTikTokMediaInfo(rawUrl);
 
   const selectedFormat =
     info.formats.find((item) => item.id === format) || info.formats[0];
 
-  const targetUrl =
-    info.streams[selectedFormat?.id] || info.streams.standard || '';
+  const candidateUrls =
+    selectedFormat?.id === 'audio_mp3'
+      ? [info.streams.audio_mp3, info.streams.standard, info.streams.hd_no_watermark]
+      : selectedFormat?.id === 'hd_no_watermark'
+        ? [info.streams.hd_no_watermark, info.streams.standard]
+        : [info.streams.standard, info.streams.hd_no_watermark];
 
-  if (!targetUrl) {
+  const uniqueUrls = [...new Set(candidateUrls.filter(Boolean))];
+
+  if (uniqueUrls.length === 0) {
     const err = new Error('No se encontró una URL de descarga válida para este formato.');
     err.statusCode = 404;
     throw err;
@@ -356,41 +463,34 @@ async function streamTikTokFile(rawUrl, format, res) {
   const isAudio = selectedFormat?.id === 'audio_mp3';
   const filename = `tiktok-${info.id}-${selectedFormat.id}.${selectedFormat.ext}`;
 
-  const upstream = await fetch(targetUrl, {
-    method: 'GET',
-    headers: {
-      'User-Agent': BROWSER_HEADERS['User-Agent'],
-      Referer: 'https://www.tiktok.com/'
-    },
-    redirect: 'follow',
-    signal: AbortSignal.timeout(30000)
-  });
+  let chosen = null;
+  let lastErr = null;
 
-  if (!upstream.ok || !upstream.body) {
-    const err = new Error(
-      `El servidor de origen rechazó la descarga (HTTP ${upstream.status}).`
-    );
-    err.statusCode = 502;
-    throw err;
+  for (const urlCandidate of uniqueUrls) {
+    try {
+      chosen = await fetchMediaStream(urlCandidate, isAudio);
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
   }
 
-  const contentTypeHeader = upstream.headers.get('content-type') || '';
-  if (contentTypeHeader.includes('text/html')) {
-    const err = new Error(
-      'El enlace de descarga devolvió una página web en vez del archivo multimedia.'
-    );
-    err.statusCode = 502;
-    throw err;
+  if (!chosen) {
+    throw lastErr || new Error('No se pudo descargar el archivo multimedia.');
   }
 
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader(
     'Content-Type',
-    isAudio ? 'audio/mpeg' : contentTypeHeader || 'video/mp4'
+    isAudio
+      ? 'audio/mpeg'
+      : chosen.contentType.startsWith('video/')
+        ? chosen.contentType
+        : 'video/mp4'
   );
 
-  const reader = upstream.body.getReader();
+  const reader = chosen.upstream.body.getReader();
   try {
     while (true) {
       const { done, value } = await reader.read();

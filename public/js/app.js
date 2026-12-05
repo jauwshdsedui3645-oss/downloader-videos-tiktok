@@ -92,7 +92,7 @@
     }
   }
 
-  function renderFormats(formats = []) {
+  function renderFormats(formats = [], hasDistinctHd = true) {
     if (!formatsList) return;
     formatsList.innerHTML = "";
 
@@ -103,7 +103,11 @@
       btn.type = "button";
       btn.className = "btn btn--primary format-btn";
 
-      const labelText = fmt?.label || fmt?.id || "Descargar";
+      let labelText = fmt?.label || fmt?.id || "Descargar";
+      if (fmt?.id === "hd_no_watermark" && !hasDistinctHd) {
+        labelText = "Video (mismo enlace que normal)";
+      }
+
       const ext = fmt?.ext ? String(fmt.ext).toUpperCase() : "";
       const metaText = [ext, fmt?.quality].filter(Boolean).join(" • ");
 
@@ -165,7 +169,7 @@
       clearVideo();
     }
 
-    renderFormats(data?.formats);
+    renderFormats(data?.formats, Boolean(data?.hasDistinctHd));
     setStatus("Enlace listo. Revisa la vista previa o elige un formato para descargar.");
   }
 
