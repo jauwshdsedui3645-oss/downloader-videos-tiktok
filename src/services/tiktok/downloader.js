@@ -14,13 +14,25 @@ function formatSeconds(sec) {
   return `${mins}:${segs}`;
 }
 
+async function safeParseJson(response, sourceName) {
+  const rawText = await response.text();
+  if (!rawText || !rawText.trim()) {
+    throw new Error(`${sourceName} devolvió una respuesta vacía`);
+  }
+  try {
+    return JSON.parse(rawText);
+  } catch {
+    throw new Error(`${sourceName} devolvió formato no-JSON`);
+  }
+}
+
 function normalizeMediaResult(raw, cleanCode, sourceUrl) {
   const hdUrl = String(raw.hdUrl || raw.stdUrl || '').trim();
   const stdUrl = String(raw.stdUrl || raw.hdUrl || '').trim();
   const audioUrl = String(raw.audioUrl || stdUrl || hdUrl).trim();
 
   if (!hdUrl && !stdUrl) {
-    throw new Error('La fuente no devolvió un enlace de video reproducible.');
+    throw new Error('No se encontró enlace de video válido');
   }
 
   return {
@@ -63,6 +75,49 @@ function normalizeMediaResult(raw, cleanCode, sourceUrl) {
   };
 }
 
+async function fetchFromCustomApi(url, cleanCode) {
+  const baseUrl = String(process.env.TIKTOK_API_URL || '').trim();
+  if (!baseUrl) {
+    throw new Error('Sin TIKTOK_API_URL configurada');
+  }
+
+  const separator = baseUrl.includes('?') ? '&' : '?';
+  const endpoint = `${baseUrl}${separator}url=${encodeURIComponent(url)}`;
+  const headers = { ...BROWSER_HEADERS };
+
+  if (process.env.TIKTOK_API_KEY) {
+    headers['X-API-Key'] = String(process.env.TIKTOK_API_KEY).trim();
+  }
+
+  const response = await fetch(endpoint, {
+    method: 'GET',
+    headers,
+    signal: AbortSignal.timeout(10000)
+  });
+
+  if (!response.ok) {
+    throw new Error(`CustomAPI HTTP ${response.status}`);
+  }
+
+  const json = await safeParseJson(response, 'CustomAPI');
+  const d = json?.data || json;
+
+  return normalizeMediaResult(
+    {
+      id: d?.id || cleanCode,
+      title: d?.title || d?.desc || '',
+      author: d?.author?.unique_id ? `@${d.author.unique_id}` : d?.author || '@creador_tiktok',
+      duration: formatSeconds(d?.duration || 0),
+      thumbnail: d?.cover || d?.thumbnail || '',
+      hdUrl: d?.hdplay || d?.hd_url || d?.play || d?.videoUrl || '',
+      stdUrl: d?.play || d?.wmplay || d?.hdplay || '',
+      audioUrl: d?.music || d?.audioUrl || ''
+    },
+    cleanCode,
+    url
+  );
+}
+
 async function fetchFromTikWM(url, cleanCode) {
   const endpoint = `https://www.tikwm.com/api/?url=${encodeURIComponent(url)}&hd=1`;
   const response = await fetch(endpoint, {
@@ -71,14 +126,14 @@ async function fetchFromTikWM(url, cleanCode) {
       ...BROWSER_HEADERS,
       Referer: 'https://www.tikwm.com/'
     },
-    signal: AbortSignal.timeout(9000)
+    signal: AbortSignal.timeout(10000)
   });
 
   if (!response.ok) {
     throw new Error(`TikWM HTTP ${response.status}`);
   }
 
-  const json = await response.json();
+  const json = await safeParseJson(response, 'TikWM');
   if (json.code !== 0 || !json.data) {
     throw new Error(json.msg || 'TikWM sin datos');
   }
@@ -108,33 +163,29 @@ async function fetchFromTiklyDown(url, cleanCode) {
       ...BROWSER_HEADERS,
       Referer: 'https://tiklydown.eu.org/'
     },
-    signal: AbortSignal.timeout(9000)
+    signal: AbortSignal.timeout(10000)
   });
 
   if (!response.ok) {
     throw new Error(`TiklyDown HTTP ${response.status}`);
   }
 
-  const json = await response.json();
-  const data = json?.data || json;
-  const video = data?.video || data;
+  const json = await safeParseJson(response, 'TiklyDown');
+  const d = json?.data || json;
+  const video = d?.video || d;
   const hdUrl = video?.noWatermark || video?.hdplay || video?.url || '';
   const stdUrl = video?.watermark || video?.play || hdUrl;
-  const audioUrl = data?.music?.play_url || data?.musicUrl || stdUrl;
-
-  if (!hdUrl && !stdUrl) {
-    throw new Error('TiklyDown sin enlace de video');
-  }
+  const audioUrl = d?.music?.play_url || d?.musicUrl || stdUrl;
 
   return normalizeMediaResult(
     {
-      id: data?.id || cleanCode,
-      title: data?.title || data?.desc || '',
-      author: data?.author?.unique_id
-        ? `@${data.author.unique_id}`
-        : data?.author?.name || '@creador_tiktok',
-      duration: formatSeconds(data?.duration || video?.duration || 0),
-      thumbnail: data?.cover || video?.cover || '',
+      id: d?.id || cleanCode,
+      title: d?.title || d?.desc || '',
+      author: d?.author?.unique_id
+        ? `@${d.author.unique_id}`
+        : d?.author?.name || '@creador_tiktok',
+      duration: formatSeconds(d?.duration || video?.duration || 0),
+      thumbnail: d?.cover || video?.cover || '',
       hdUrl,
       stdUrl,
       audioUrl
@@ -152,33 +203,26 @@ async function fetchFromTikCDN(url, cleanCode) {
       ...BROWSER_HEADERS,
       Referer: 'https://tikcdn.io/'
     },
-    signal: AbortSignal.timeout(9000)
+    signal: AbortSignal.timeout(10000)
   });
 
   if (!response.ok) {
     throw new Error(`TikCDN HTTP ${response.status}`);
   }
 
-  const json = await response.json();
-  const data = json?.data || json;
-  const hdUrl = data?.hdplay || data?.no_watermark || data?.play || '';
-  const stdUrl = data?.play || data?.wmplay || hdUrl;
-  const audioUrl = data?.music || stdUrl;
-
-  if (!hdUrl && !stdUrl) {
-    throw new Error('TikCDN sin enlace de video');
-  }
+  const json = await safeParseJson(response, 'TikCDN');
+  const d = json?.data || json;
 
   return normalizeMediaResult(
     {
-      id: data?.id || cleanCode,
-      title: data?.title || '',
-      author: data?.author?.unique_id ? `@${data.author.unique_id}` : '@creador_tiktok',
-      duration: formatSeconds(data?.duration || 0),
-      thumbnail: data?.cover || '',
-      hdUrl,
-      stdUrl,
-      audioUrl
+      id: d?.id || cleanCode,
+      title: d?.title || '',
+      author: d?.author?.unique_id ? `@${d.author.unique_id}` : '@creador_tiktok',
+      duration: formatSeconds(d?.duration || 0),
+      thumbnail: d?.cover || '',
+      hdUrl: d?.hdplay || d?.no_watermark || d?.play || '',
+      stdUrl: d?.play || d?.wmplay || d?.hdplay || '',
+      audioUrl: d?.music || ''
     },
     cleanCode,
     url
@@ -197,6 +241,7 @@ async function getTikTokMediaInfo(rawUrl) {
     check.url.split('/').filter(Boolean).pop()?.split('?')[0] || 'tiktok-video';
 
   const providers = [
+    () => fetchFromCustomApi(check.url, cleanCode),
     () => fetchFromTikWM(check.url, cleanCode),
     () => fetchFromTiklyDown(check.url, cleanCode),
     () => fetchFromTikCDN(check.url, cleanCode)
@@ -206,15 +251,14 @@ async function getTikTokMediaInfo(rawUrl) {
 
   for (const provider of providers) {
     try {
-      const result = await provider();
-      return result;
+      return await provider();
     } catch (err) {
       errors.push(err?.message || 'Error de proveedor');
     }
   }
 
   const err = new Error(
-    `No se pudo extraer el video en vivo desde el servidor (${errors.join(' | ')}).`
+    `Ninguna fuente pudo extraer el video desde este servidor (${errors.join(' | ')}).`
   );
   err.statusCode = 502;
   throw err;
@@ -243,7 +287,7 @@ async function streamTikTokFile(rawUrl, format, res) {
       ...BROWSER_HEADERS,
       Referer: 'https://www.tiktok.com/'
     },
-    signal: AbortSignal.timeout(20000)
+    signal: AbortSignal.timeout(25000)
   });
 
   if (!upstream.ok || !upstream.body) {
