@@ -3,7 +3,8 @@ const { validateTikTokUrl } = require('../../utils/validateUrl');
 const BROWSER_HEADERS = {
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-  Accept: 'application/json, text/plain, */*',
+  Accept:
+    'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
   'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8'
 };
 
@@ -75,6 +76,70 @@ function normalizeMediaResult(raw, cleanCode, sourceUrl) {
   };
 }
 
+function findVideoInRehydrationData(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+
+  const itemStruct =
+    obj?.['__DEFAULT_SCOPE__']?.['webapp.video-detail']?.['itemInfo']?.['itemStruct'];
+
+  if (itemStruct && itemStruct.video) {
+    const video = itemStruct.video;
+    const playAddr =
+      video.playAddr ||
+      video.downloadAddr ||
+      (Array.isArray(video.bitrateInfo) && video.bitrateInfo[0]?.PlayAddr?.UrlList?.[0]) ||
+      '';
+
+    if (playAddr) {
+      return {
+        id: itemStruct.id || '',
+        title: itemStruct.desc || '',
+        author: itemStruct.author?.uniqueId ? `@${itemStruct.author.uniqueId}` : '@creador_tiktok',
+        duration: formatSeconds(video.duration || 0),
+        thumbnail: video.cover || video.originCover || '',
+        hdUrl: video.downloadAddr || playAddr,
+        stdUrl: playAddr,
+        audioUrl: itemStruct.music?.playUrl || playAddr
+      };
+    }
+  }
+
+  return null;
+}
+
+async function fetchFromTikTokPage(url, cleanCode) {
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: {
+      ...BROWSER_HEADERS,
+      Referer: 'https://www.tiktok.com/'
+    },
+    signal: AbortSignal.timeout(10000)
+  });
+
+  if (!response.ok) {
+    throw new Error(`TikTok Web HTTP ${response.status}`);
+  }
+
+  const html = await response.text();
+  const scriptMatch = html.match(
+    /<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application\/json">([\s\S]*?)<\/script>/
+  );
+
+  if (!scriptMatch || !scriptMatch[1]) {
+    throw new Error('TikTok Web no incluyó datos de video en el HTML');
+  }
+
+  const parsed = JSON.parse(scriptMatch[1]);
+  const extracted = findVideoInRehydrationData(parsed);
+
+  if (!extracted) {
+    throw new Error('No se pudo leer el objeto de video desde TikTok Web');
+  }
+
+  return normalizeMediaResult(extracted, cleanCode, url);
+}
+
 async function fetchFromCustomApi(url, cleanCode) {
   const baseUrl = String(process.env.TIKTOK_API_URL || '').trim();
   if (!baseUrl) {
@@ -83,7 +148,10 @@ async function fetchFromCustomApi(url, cleanCode) {
 
   const separator = baseUrl.includes('?') ? '&' : '?';
   const endpoint = `${baseUrl}${separator}url=${encodeURIComponent(url)}`;
-  const headers = { ...BROWSER_HEADERS };
+  const headers = {
+    'User-Agent': BROWSER_HEADERS['User-Agent'],
+    Accept: 'application/json, text/plain, */*'
+  };
 
   if (process.env.TIKTOK_API_KEY) {
     headers['X-API-Key'] = String(process.env.TIKTOK_API_KEY).trim();
@@ -123,7 +191,8 @@ async function fetchFromTikWM(url, cleanCode) {
   const response = await fetch(endpoint, {
     method: 'GET',
     headers: {
-      ...BROWSER_HEADERS,
+      'User-Agent': BROWSER_HEADERS['User-Agent'],
+      Accept: 'application/json, text/plain, */*',
       Referer: 'https://www.tikwm.com/'
     },
     signal: AbortSignal.timeout(10000)
@@ -160,7 +229,8 @@ async function fetchFromTiklyDown(url, cleanCode) {
   const response = await fetch(endpoint, {
     method: 'GET',
     headers: {
-      ...BROWSER_HEADERS,
+      'User-Agent': BROWSER_HEADERS['User-Agent'],
+      Accept: 'application/json, text/plain, */*',
       Referer: 'https://tiklydown.eu.org/'
     },
     signal: AbortSignal.timeout(10000)
@@ -200,7 +270,8 @@ async function fetchFromTikCDN(url, cleanCode) {
   const response = await fetch(endpoint, {
     method: 'GET',
     headers: {
-      ...BROWSER_HEADERS,
+      'User-Agent': BROWSER_HEADERS['User-Agent'],
+      Accept: 'application/json, text/plain, */*',
       Referer: 'https://tikcdn.io/'
     },
     signal: AbortSignal.timeout(10000)
@@ -242,6 +313,7 @@ async function getTikTokMediaInfo(rawUrl) {
 
   const providers = [
     () => fetchFromCustomApi(check.url, cleanCode),
+    () => fetchFromTikTokPage(check.url, cleanCode),
     () => fetchFromTikWM(check.url, cleanCode),
     () => fetchFromTiklyDown(check.url, cleanCode),
     () => fetchFromTikCDN(check.url, cleanCode)
@@ -284,7 +356,7 @@ async function streamTikTokFile(rawUrl, format, res) {
 
   const upstream = await fetch(targetUrl, {
     headers: {
-      ...BROWSER_HEADERS,
+      'User-Agent': BROWSER_HEADERS['User-Agent'],
       Referer: 'https://www.tiktok.com/'
     },
     signal: AbortSignal.timeout(25000)
