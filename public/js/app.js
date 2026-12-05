@@ -41,11 +41,17 @@
     resultVideo.load();
   }
 
-  function renderFormats(formats = [], isFallback = false) {
+  function hideResultCard() {
+    clearVideo();
+    if (formatsList) formatsList.innerHTML = "";
+    if (resultCard) resultCard.classList.add("hidden");
+  }
+
+  function renderFormats(formats = []) {
     if (!formatsList) return;
     formatsList.innerHTML = "";
 
-    if (isFallback || !Array.isArray(formats) || formats.length === 0) return;
+    if (!Array.isArray(formats) || formats.length === 0) return;
 
     formats.forEach((fmt) => {
       const link = document.createElement("a");
@@ -67,21 +73,20 @@
   }
 
   function renderResult(data) {
-    const isFallback = data?.mode === "respaldo";
     const candidateUrl =
       data?.previewUrl ||
       data?.streams?.hd_no_watermark ||
       data?.streams?.standard ||
       "";
-    const canPlayPreview = !isFallback && !isBlockedSampleUrl(candidateUrl);
+    const canPlayPreview = !isBlockedSampleUrl(candidateUrl);
 
     if (resultCard) {
       resultCard.classList.remove("hidden");
     }
 
     if (resultMode) {
-      resultMode.textContent = isFallback ? "RESPALDO" : "LIVE";
-      resultMode.classList.toggle("is-fallback", isFallback);
+      resultMode.textContent = "LIVE";
+      resultMode.classList.remove("is-fallback");
     }
 
     if (resultTitle) {
@@ -110,28 +115,20 @@
       clearVideo();
     }
 
-    renderFormats(data?.formats, isFallback);
-
-    if (isFallback) {
-      const detail = data?.note ? ` (${data.note})` : "";
-      setStatus(
-        `No se pudo obtener el video real desde el servidor${detail}.`,
-        true
-      );
-    } else {
-      setStatus("Enlace listo. Revisa la vista previa o elige un formato para descargar.");
-    }
+    renderFormats(data?.formats);
+    setStatus("Enlace listo. Revisa la vista previa o elige un formato para descargar.");
   }
 
   async function searchVideo(rawUrl) {
     const url = String(rawUrl || "").trim();
     if (!url) {
+      hideResultCard();
       setStatus("Pega primero un enlace válido de TikTok.", true);
       input?.focus();
       return;
     }
 
-    clearVideo();
+    hideResultCard();
     if (submitBtn) submitBtn.disabled = true;
     setStatus("Buscando información del video...");
 
@@ -155,7 +152,7 @@
 
       renderResult(payload.data);
     } catch (error) {
-      clearVideo();
+      hideResultCard();
       setStatus(
         error?.message || "Ocurrió un error al consultar el enlace.",
         true
