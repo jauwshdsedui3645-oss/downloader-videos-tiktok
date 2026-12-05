@@ -41,11 +41,11 @@
     resultVideo.load();
   }
 
-  function renderFormats(formats = []) {
+  function renderFormats(formats = [], isFallback = false) {
     if (!formatsList) return;
     formatsList.innerHTML = "";
 
-    if (!Array.isArray(formats) || formats.length === 0) return;
+    if (isFallback || !Array.isArray(formats) || formats.length === 0) return;
 
     formats.forEach((fmt) => {
       const link = document.createElement("a");
@@ -110,11 +110,12 @@
       clearVideo();
     }
 
-    renderFormats(data?.formats);
+    renderFormats(data?.formats, isFallback);
 
     if (isFallback) {
+      const detail = data?.note ? ` (${data.note})` : "";
       setStatus(
-        "El servidor respondió en modo respaldo; la vista previa de muestra está bloqueada para evitar fallos.",
+        `No se pudo obtener el video real desde el servidor${detail}.`,
         true
       );
     } else {

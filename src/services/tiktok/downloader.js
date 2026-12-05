@@ -1,23 +1,25 @@
 const { validateTikTokUrl } = require('../../utils/validateUrl');
 
-const SAMPLE_MP4_URL =
-  'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4';
-
 async function fetchFromTikWM(url) {
   const endpoint = `https://www.tikwm.com/api/?url=${encodeURIComponent(url)}&hd=1`;
   const response = await fetch(endpoint, {
+    method: 'GET',
     headers: {
-      'User-Agent': 'Mozilla/5.0'
-    }
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      Accept: 'application/json, text/plain, */*',
+      Referer: 'https://www.tikwm.com/'
+    },
+    signal: AbortSignal.timeout(10000)
   });
 
   if (!response.ok) {
-    throw new Error('No se pudo consultar el servicio de TikTok.');
+    throw new Error(`El servicio externo respondió con estado HTTP ${response.status}.`);
   }
 
   const json = await response.json();
   if (json.code !== 0 || !json.data) {
-    throw new Error(json.msg || 'No se encontró información del video.');
+    throw new Error(json.msg || 'No se pudo obtener la información real del video.');
   }
 
   return json.data;
@@ -38,7 +40,8 @@ async function getTikTokMediaInfo(rawUrl) {
     throw err;
   }
 
-  const cleanCode = check.url.split('/').filter(Boolean).pop()?.split('?')[0] || 'tiktok-video';
+  const cleanCode =
+    check.url.split('/').filter(Boolean).pop()?.split('?')[0] || 'tiktok-video';
 
   try {
     const apiData = await fetchFromTikWM(check.url);
@@ -55,7 +58,9 @@ async function getTikTokMediaInfo(rawUrl) {
       id: String(apiData.id || cleanCode).slice(0, 24),
       sourceUrl: check.url,
       title: apiData.title?.trim() || `Video de TikTok (${cleanCode.slice(0, 14)})`,
-      author: apiData.author?.unique_id ? `@${apiData.author.unique_id}` : '@creador_tiktok',
+      author: apiData.author?.unique_id
+        ? `@${apiData.author.unique_id}`
+        : '@creador_tiktok',
       duration: formatSeconds(apiData.duration),
       thumbnail: apiData.cover || '',
       previewUrl: stdUrl,
@@ -90,66 +95,59 @@ async function getTikTokMediaInfo(rawUrl) {
       ]
     };
   } catch (err) {
-    // Si falla la extracción en vivo (por ejemplo, video privado o bloqueo temporal),
-    // devolvemos respaldo de prueba para no romper la interfaz local
     return {
       id: cleanCode.slice(0, 24),
       sourceUrl: check.url,
       title: `Clip de TikTok (${cleanCode.slice(0, 16)})`,
       author: '@modo_respaldo',
-      duration: '00:18',
+      duration: '00:00',
       thumbnail: '',
-      previewUrl: SAMPLE_MP4_URL,
+      previewUrl: '',
       mode: 'respaldo',
-      note: err.message,
+      note: err?.message || 'No se pudo extraer el video en vivo desde el servidor.',
       streams: {
-        hd_no_watermark: SAMPLE_MP4_URL,
-        standard: SAMPLE_MP4_URL,
-        audio_mp3: SAMPLE_MP4_URL
+        hd_no_watermark: '',
+        standard: '',
+        audio_mp3: ''
       },
-      formats: [
-        {
-          id: 'hd_no_watermark',
-          label: 'Video HD (Sin marca de agua)',
-          ext: 'mp4',
-          quality: '1080p',
-          downloadUrl: `/api/download?url=${encodeURIComponent(check.url)}&format=hd_no_watermark`
-        },
-        {
-          id: 'standard',
-          label: 'Video Estándar',
-          ext: 'mp4',
-          quality: '720p',
-          downloadUrl: `/api/download?url=${encodeURIComponent(check.url)}&format=standard`
-        },
-        {
-          id: 'audio_mp3',
-          label: 'Solo Audio (MP3)',
-          ext: 'mp3',
-          quality: '128kbps',
-          downloadUrl: `/api/download?url=${encodeURIComponent(check.url)}&format=audio_mp3`
-        }
-      ]
+      formats: []
     };
   }
 }
 
 async function streamTikTokFile(rawUrl, format, res) {
   const info = await getTikTokMediaInfo(rawUrl);
+
+  if (info.mode === 'respaldo') {
+    const err = new Error(
+      info.note || 'No hay un archivo de video disponible para descargar en este momento.'
+    );
+    err.statusCode = 502;
+    throw err;
+  }
+
   const selectedFormat =
     info.formats.find((item) => item.id === format) || info.formats[0];
 
   const targetUrl =
-    info.streams[selectedFormat.id] || info.streams.standard || SAMPLE_MP4_URL;
+    info.streams[selectedFormat?.id] || info.streams.standard || '';
 
-  const isAudio = selectedFormat.id === 'audio_mp3';
+  if (!targetUrl) {
+    const err = new Error('No se encontró una URL de descarga válida para este formato.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const isAudio = selectedFormat?.id === 'audio_mp3';
   const filename = `tiktok-${info.id}-${selectedFormat.id}.${selectedFormat.ext}`;
 
   const upstream = await fetch(targetUrl, {
     headers: {
-      'User-Agent': 'Mozilla/5.0',
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       Referer: 'https://www.tiktok.com/'
-    }
+    },
+    signal: AbortSignal.timeout(20000)
   });
 
   if (!upstream.ok || !upstream.body) {
