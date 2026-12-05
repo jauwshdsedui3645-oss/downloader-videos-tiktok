@@ -47,6 +47,51 @@
     if (resultCard) resultCard.classList.add("hidden");
   }
 
+  async function triggerFileDownload(downloadUrl, labelText) {
+    if (!downloadUrl || downloadUrl === "#") return;
+
+    setStatus(`Preparando descarga de "${labelText}"...`);
+
+    try {
+      const response = await fetch(downloadUrl, {
+        method: "GET"
+      });
+
+      if (!response.ok) {
+        const errPayload = await response.json().catch(() => null);
+        throw new Error(
+          errPayload?.error ||
+            `No se pudo descargar el archivo (HTTP ${response.status}).`
+        );
+      }
+
+      const blob = await response.blob();
+      if (!blob || blob.size === 0) {
+        throw new Error("El archivo descargado está vacío.");
+      }
+
+      const disposition = response.headers.get("Content-Disposition") || "";
+      const match = disposition.match(/filename="?([^"]+)"?/i);
+      const fileName = match?.[1] || "tiktok-video.mp4";
+
+      const blobUrl = URL.createObjectURL(blob);
+      const tempLink = document.createElement("a");
+      tempLink.href = blobUrl;
+      tempLink.download = fileName;
+      document.body.appendChild(tempLink);
+      tempLink.click();
+      tempLink.remove();
+
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+      setStatus(`Descarga iniciada: ${fileName}`);
+    } catch (error) {
+      setStatus(
+        error?.message || "Ocurrió un error al descargar el archivo.",
+        true
+      );
+    }
+  }
+
   function renderFormats(formats = []) {
     if (!formatsList) return;
     formatsList.innerHTML = "";
@@ -54,21 +99,26 @@
     if (!Array.isArray(formats) || formats.length === 0) return;
 
     formats.forEach((fmt) => {
-      const link = document.createElement("a");
-      link.className = "format-btn";
-      link.href = fmt?.downloadUrl || "#";
-      link.setAttribute("download", "");
-      link.rel = "noopener noreferrer";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn--primary format-btn";
 
-      const labelSpan = document.createElement("span");
-      labelSpan.textContent = fmt?.label || fmt?.id || "Descargar";
-
-      const metaSpan = document.createElement("span");
+      const labelText = fmt?.label || fmt?.id || "Descargar";
       const ext = fmt?.ext ? String(fmt.ext).toUpperCase() : "";
-      metaSpan.textContent = [ext, fmt?.quality].filter(Boolean).join(" • ");
+      const metaText = [ext, fmt?.quality].filter(Boolean).join(" • ");
 
-      link.append(labelSpan, metaSpan);
-      formatsList.appendChild(link);
+      btn.textContent = metaText ? `${labelText} (${metaText})` : labelText;
+
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          await triggerFileDownload(fmt?.downloadUrl, labelText);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      formatsList.appendChild(btn);
     });
   }
 

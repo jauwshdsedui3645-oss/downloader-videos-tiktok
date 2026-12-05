@@ -94,7 +94,9 @@ function findVideoInRehydrationData(obj) {
       return {
         id: itemStruct.id || '',
         title: itemStruct.desc || '',
-        author: itemStruct.author?.uniqueId ? `@${itemStruct.author.uniqueId}` : '@creador_tiktok',
+        author: itemStruct.author?.uniqueId
+          ? `@${itemStruct.author.uniqueId}`
+          : '@creador_tiktok',
         duration: formatSeconds(video.duration || 0),
         thumbnail: video.cover || video.originCover || '',
         hdUrl: video.downloadAddr || playAddr,
@@ -355,28 +357,50 @@ async function streamTikTokFile(rawUrl, format, res) {
   const filename = `tiktok-${info.id}-${selectedFormat.id}.${selectedFormat.ext}`;
 
   const upstream = await fetch(targetUrl, {
+    method: 'GET',
     headers: {
       'User-Agent': BROWSER_HEADERS['User-Agent'],
       Referer: 'https://www.tiktok.com/'
     },
-    signal: AbortSignal.timeout(25000)
+    redirect: 'follow',
+    signal: AbortSignal.timeout(30000)
   });
 
   if (!upstream.ok || !upstream.body) {
-    const err = new Error('No se pudo descargar el archivo multimedia.');
+    const err = new Error(
+      `El servidor de origen rechazó la descarga (HTTP ${upstream.status}).`
+    );
+    err.statusCode = 502;
+    throw err;
+  }
+
+  const contentTypeHeader = upstream.headers.get('content-type') || '';
+  if (contentTypeHeader.includes('text/html')) {
+    const err = new Error(
+      'El enlace de descarga devolvió una página web en vez del archivo multimedia.'
+    );
     err.statusCode = 502;
     throw err;
   }
 
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Type', isAudio ? 'audio/mpeg' : 'video/mp4');
+  res.setHeader(
+    'Content-Type',
+    isAudio ? 'audio/mpeg' : contentTypeHeader || 'video/mp4'
+  );
 
   const reader = upstream.body.getReader();
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    res.write(Buffer.from(value));
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.length > 0) {
+        res.write(Buffer.from(value));
+      }
+    }
+  } finally {
+    reader.releaseLock();
   }
   res.end();
 }
