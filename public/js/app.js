@@ -1,23 +1,20 @@
 (() => {
-  const form = document.querySelector("form");
-  const input =
-    document.querySelector('input[type="url"], input[name="url"], #urlInput') ||
-    document.querySelector("input");
-  const submitBtn =
-    document.querySelector('button[type="submit"], #searchBtn') ||
-    form?.querySelector("button");
-  const exampleBtn = document.querySelector("#exampleBtn, [data-example]");
-  const statusEl = document.querySelector("#statusMessage, .status-message");
-  const resultCard = document.querySelector("#resultCard, .result-card, .preview-card");
+  const form = document.querySelector("#searchForm, form");
+  const input = document.querySelector("#urlInput, input[type='url'], input[name='url']");
+  const submitBtn = document.querySelector("#searchBtn, button[type='submit']");
+  const exampleBtn = document.querySelector("#exampleBtn");
+  const statusEl = document.querySelector("#statusMessage");
+  const resultCard = document.querySelector("#resultCard");
 
-  const badgeEl = document.querySelector("#modeBadge, .badge-respaldo, .mode-badge");
-  const titleEl = document.querySelector("#videoTitle, .video-title");
-  const authorEl = document.querySelector("#videoAuthor, .video-author");
-  const durationEl = document.querySelector("#videoDuration, .video-duration");
-  const noteEl = document.querySelector("#modeNote, .mode-note");
-  const videoEl = document.querySelector("#previewVideo, video");
-  const posterEl = document.querySelector("#previewPoster, .preview-poster");
-  const formatsListEl = document.querySelector("#formatsList, .formats-list");
+  const badgeEl = document.querySelector("#modeBadge");
+  const titleEl = document.querySelector("#videoTitle");
+  const authorEl = document.querySelector("#videoAuthor");
+  const durationEl = document.querySelector("#videoDuration");
+  const noteEl = document.querySelector("#modeNote");
+  const videoEl = document.querySelector("#previewVideo");
+  const fallbackBoxEl = document.querySelector("#previewFallbackBox");
+  const fallbackTextEl = document.querySelector("#previewFallbackText");
+  const formatsListEl = document.querySelector("#formatsList");
 
   const SAMPLE_BLOCKLIST = [
     "forbiggerblazes.mp4",
@@ -27,10 +24,10 @@
   const DEFAULT_EXAMPLE_URL =
     "https://www.tiktok.com/@elcartografo_es/video/7715155048388414742?is_from_webapp=1&sender_device=pc";
 
-  function setStatus(msg, isError = false) {
+  function setStatus(message, isError = false) {
     if (!statusEl) return;
-    statusEl.textContent = msg;
-    statusEl.classList.toggle("is-error", isError);
+    statusEl.textContent = message;
+    statusEl.classList.toggle("is-error", Boolean(isError));
   }
 
   function isBlockedSampleUrl(url = "") {
@@ -39,12 +36,46 @@
     return SAMPLE_BLOCKLIST.some((blocked) => normalized.includes(blocked));
   }
 
-  function clearVideoPlayer() {
-    if (!videoEl) return;
-    videoEl.pause();
-    videoEl.removeAttribute("src");
-    videoEl.load();
-    videoEl.style.display = "none";
+  function resetVideoPlayer(showFallbackMessage = "") {
+    if (videoEl) {
+      videoEl.pause();
+      videoEl.removeAttribute("src");
+      videoEl.removeAttribute("poster");
+      videoEl.load();
+      videoEl.hidden = true;
+    }
+
+    if (fallbackBoxEl) {
+      if (fallbackTextEl && showFallbackMessage) {
+        fallbackTextEl.textContent = showFallbackMessage;
+      }
+      fallbackBoxEl.hidden = !showFallbackMessage;
+    }
+  }
+
+  function renderFormats(formats = []) {
+    if (!formatsListEl) return;
+    formatsListEl.innerHTML = "";
+
+    if (!Array.isArray(formats) || formats.length === 0) return;
+
+    formats.forEach((fmt) => {
+      const link = document.createElement("a");
+      link.className = "format-item";
+      link.href = fmt?.downloadUrl || "#";
+      link.setAttribute("download", "");
+      link.rel = "noopener noreferrer";
+
+      const labelSpan = document.createElement("span");
+      labelSpan.textContent = fmt?.label || fmt?.id || "Descargar";
+
+      const metaSpan = document.createElement("span");
+      const ext = fmt?.ext ? String(fmt.ext).toUpperCase() : "";
+      metaSpan.textContent = [ext, fmt?.quality].filter(Boolean).join(" • ");
+
+      link.append(labelSpan, metaSpan);
+      formatsListEl.appendChild(link);
+    });
   }
 
   function renderPreview(data) {
@@ -58,11 +89,11 @@
 
     if (resultCard) {
       resultCard.hidden = false;
-      resultCard.style.display = "";
     }
 
     if (badgeEl) {
       badgeEl.textContent = isFallback ? "RESPALDO" : "LISTO";
+      badgeEl.classList.toggle("is-fallback", isFallback);
       badgeEl.hidden = false;
     }
 
@@ -79,18 +110,17 @@
     }
 
     if (noteEl) {
-      noteEl.textContent =
+      const noteText =
         data?.note ||
-        (isFallback
-          ? "No se pudo consultar el servicio de TikTok desde el servidor."
-          : "");
-      noteEl.hidden = !noteEl.textContent;
+        (isFallback ? "No se pudo consultar el servicio de TikTok." : "");
+      noteEl.textContent = noteText;
+      noteEl.hidden = !noteText;
     }
 
     if (canPlayPreview && videoEl) {
-      if (posterEl) posterEl.style.display = "none";
-      videoEl.style.display = "";
-      if (data?.thumbnail) {
+      if (fallbackBoxEl) fallbackBoxEl.hidden = true;
+      videoEl.hidden = false;
+      if (data?.thumbnail && !isBlockedSampleUrl(data.thumbnail)) {
         videoEl.poster = data.thumbnail;
       } else {
         videoEl.removeAttribute("poster");
@@ -98,36 +128,18 @@
       videoEl.src = candidateUrl;
       videoEl.load();
     } else {
-      clearVideoPlayer();
-      if (posterEl) {
-        posterEl.style.display = "";
-      }
+      resetVideoPlayer(
+        isFallback
+          ? "Vista previa bloqueada en modo respaldo para evitar errores de carga."
+          : "No hay vista previa de video disponible para este enlace."
+      );
     }
 
-    if (formatsListEl && Array.isArray(data?.formats)) {
-      formatsListEl.innerHTML = "";
-      data.formats.forEach((fmt) => {
-        const item = document.createElement("a");
-        item.className = "format-item";
-        item.href = fmt.downloadUrl || "#";
-        item.setAttribute("download", "");
-        item.rel = "noopener noreferrer";
-
-        const labelSpan = document.createElement("span");
-        labelSpan.textContent = fmt.label || fmt.id || "Descargar";
-
-        const metaSpan = document.createElement("span");
-        const ext = fmt.ext ? fmt.ext.toUpperCase() : "";
-        metaSpan.textContent = [ext, fmt.quality].filter(Boolean).join(" • ");
-
-        item.append(labelSpan, metaSpan);
-        formatsListEl.appendChild(item);
-      });
-    }
+    renderFormats(data?.formats);
 
     if (isFallback) {
       setStatus(
-        "TikTok bloqueó o limitó la extracción desde el servidor; la vista previa de muestra está desactivada.",
+        "El servidor respondió en modo respaldo; la vista previa de muestra está desactivada.",
         true
       );
     } else {
@@ -139,49 +151,61 @@
     const url = String(rawUrl || "").trim();
     if (!url) {
       setStatus("Pega primero un enlace válido de TikTok.", true);
+      input?.focus();
       return;
     }
 
-    clearVideoPlayer();
+    resetVideoPlayer("");
     if (submitBtn) submitBtn.disabled = true;
-    setStatus("Consultando enlace de TikTok...");
+    setStatus("Buscando información del video...");
 
     try {
-      const res = await fetch("/api/info", {
+      const response = await fetch("/api/info", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
         body: JSON.stringify({ url })
       });
 
-      const payload = await res.json();
-      if (!res.ok || !payload?.ok || !payload?.data) {
-        throw new Error(payload?.error || "No se pudo obtener la información del video.");
+      const payload = await response.json().catch(() => null);
+
+      if (!response.ok || !payload?.ok || !payload?.data) {
+        throw new Error(
+          payload?.error || "No se pudo consultar la información del enlace."
+        );
       }
 
       renderPreview(payload.data);
-    } catch (err) {
-      clearVideoPlayer();
-      setStatus(err.message || "Error al consultar el enlace.", true);
+    } catch (error) {
+      resetVideoPlayer("");
+      setStatus(
+        error?.message || "Ocurrió un error al consultar el enlace.",
+        true
+      );
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }
   }
 
-  form?.addEventListener("submit", (e) => {
-    e.preventDefault();
+  form?.addEventListener("submit", (event) => {
+    event.preventDefault();
     handleSearch(input?.value);
   });
 
-  if (!form && submitBtn) {
-    submitBtn.addEventListener("click", (e) => {
-      e.preventDefault();
+  submitBtn?.addEventListener("click", (event) => {
+    if (!form) {
+      event.preventDefault();
       handleSearch(input?.value);
-    });
-  }
+    }
+  });
 
-  exampleBtn?.addEventListener("click", (e) => {
-    e.preventDefault();
-    if (input) input.value = DEFAULT_EXAMPLE_URL;
+  exampleBtn?.addEventListener("click", (event) => {
+    event.preventDefault();
+    if (input) {
+      input.value = DEFAULT_EXAMPLE_URL;
+    }
     handleSearch(DEFAULT_EXAMPLE_URL);
   });
 })();
