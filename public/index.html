@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Downloader Videos TikTok — Rápido y Sin Lag</title>
+  <meta
+    name="description"
+    content="Descarga videos y audio de TikTok de forma rápida, limpia y segura en PC y celular con Downloader Videos TikTok."
+  />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Downloader Videos TikTok" />
+  <meta
+    property="og:description"
+    content="Descarga videos de TikTok al instante en PC y celular con vista previa y descargas directas."
+  />
+  <meta property="og:image" content="/images/og-banner.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Downloader Videos TikTok" />
+  <meta name="twitter:image" content="/images/og-banner.png" />
+  <link rel="canonical" href="https://downloadervideostiktok.com/" />
+  <link rel="icon" href="/images/og-banner.png" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar__inner">
+      <a href="/" class="brand">
+        <span class="brand__dot"></span>
+        <span>Downloader <strong>Videos TikTok</strong></span>
+      </a>
+      <nav class="nav">
+        <a href="#como-funciona">Cómo funciona</a>
+        <a href="/privacidad.html">Seguridad</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container main">
+    <section class="hero">
+      <span class="badge">PC y Celular • Ligero y Rápido</span>
+      <h1>Downloader Videos TikTok</h1>
+      <p class="hero__subtitle">
+        Pega el enlace del video, revisa la vista previa y descarga en segundos sin ventanas molestas.
+      </p>
+
+      <form id="download-form" class="search-box" novalidate>
+        <input
+          id="url-input"
+          type="url"
+          placeholder="Pega aquí el enlace de TikTok (ej. https://www.tiktok.com/@usuario/video/...)"
+          autocomplete="off"
+          required
+        />
+        <button id="submit-btn" type="submit" class="btn btn--primary">
+          Buscar video
+        </button>
+      </form>
+
+      <div class="helper-row">
+        <button id="sample-btn" type="button" class="link-btn">
+          Probar con un enlace de ejemplo
+        </button>
+        <span class="helper-note">Sin archivos guardados permanentemente</span>
+      </div>
+
+      <div id="status-msg" class="status-msg" role="alert" aria-live="polite"></div>
+    </section>
+
+    <section id="result-card" class="result-card hidden" aria-live="polite">
+      <div class="result-card__media">
+        <video
+          id="result-video"
+          class="preview-video"
+          controls
+          playsinline
+          preload="none"
+        ></video>
+      </div>
+
+      <div class="result-card__info">
+        <span id="result-mode" class="pill">LIVE</span>
+        <h2 id="result-title">Título del video</h2>
+        <p id="result-author" class="muted">@creador_tiktok</p>
+        <p id="result-duration" class="muted">Duración: 00:00</p>
+
+        <div id="formats-list" class="formats-list"></div>
+      </div>
+    </section>
+
+    <section id="como-funciona" class="steps">
+      <h2>Cómo funciona de forma segura</h2>
+      <div class="steps__grid">
+        <article class="step-card">
+          <h3>1. Validación limpia</h3>
+          <p>Verificamos el enlace de TikTok de forma segura antes de consultar los formatos.</p>
+        </article>
+        <article class="step-card">
+          <h3>2. Sin redirecciones engañosas</h3>
+          <p>Descargas directas con cabeceras seguras para Chrome, sin botones falsos ni pop-ups.</p>
+        </article>
+        <article class="step-card">
+          <h3>3. Optimizado y ligero</h3>
+          <p>Diseño fluido para computadora y celular sin animaciones pesadas que consuman recursos.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer__inner">
+      <span>Downloader Videos TikTok • Node.js</span>
+      <div class="footer__links">
+        <a href="/privacidad.html">Privacidad</a>
+        <a href="/privacidad.html#terminos">Términos</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>
